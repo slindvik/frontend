@@ -276,8 +276,9 @@ function drawAxes() {
 
   // X axis: frequency (bottom)
   for (let i = 0; i <= ticks; i++) {
-    const ux = view.u0 + (i / ticks) * (view.u1 - view.u0)
-    const x = Math.round(ux * (w - 1)) + 0.5
+    const s = i / ticks
+    const ux = view.u0 + s * (view.u1 - view.u0)
+    const x = Math.round(s * (w - 1)) + 0.5
     ctx.beginPath()
     ctx.moveTo(x, h - 14)
     ctx.lineTo(x, h - 1)
@@ -293,8 +294,9 @@ function drawAxes() {
   ctx.textAlign = 'right'
   ctx.textBaseline = 'middle'
   for (let i = 0; i <= ticks; i++) {
-    const vy = view.v0 + (i / ticks) * (view.v1 - view.v0)
-    const y = Math.round(vy * (h - 1)) + 0.5
+    const s = i / ticks
+    const vy = view.v0 + s * (view.v1 - view.v0)
+    const y = Math.round(s * (h - 1)) + 0.5
     ctx.beginPath()
     ctx.moveTo(0, y)
     ctx.lineTo(8, y)
@@ -434,11 +436,15 @@ onMounted(() => {
   // Pan/zoom interactions on the GL canvas.
   if (glCanvas.value) {
     const el = glCanvas.value
+    let downPos: { x: number, y: number } | null = null
+    let moved = false
     const onPointerDown = (e: PointerEvent) => {
       if (props.enableAdd || e.button !== 0) return
       dragging = true
       last.x = e.clientX
       last.y = e.clientY
+      downPos = { x: e.clientX, y: e.clientY }
+      moved = false
       if (el.setPointerCapture) el.setPointerCapture(e.pointerId)
       e.preventDefault()
     }
@@ -446,10 +452,19 @@ onMounted(() => {
       if (!dragging) return
       dragging = false
       if (el.releasePointerCapture) el.releasePointerCapture(e.pointerId)
+      if (!props.enableAdd && !selecting && !moved && downPos) {
+        const rect = el.getBoundingClientRect()
+        const x = e.clientX - rect.left
+        const y = e.clientY - rect.top
+        const ann = hitTest(x, y)
+        if (ann) emit('click-annotation', ann as any)
+      }
+      downPos = null
     }
     const onPointerCancel = (e: PointerEvent) => {
       dragging = false
       if (el.releasePointerCapture) el.releasePointerCapture(e.pointerId)
+      downPos = null
     }
     const onPointerMove = (e: PointerEvent) => {
       if (!dragging) return
@@ -457,6 +472,11 @@ onMounted(() => {
       const dy = e.clientY - last.y
       last.x = e.clientX
       last.y = e.clientY
+      if (!moved && downPos) {
+        const mx = e.clientX - downPos.x
+        const my = e.clientY - downPos.y
+        moved = (mx * mx + my * my) > 9
+      }
       const spanU = view.u1 - view.u0
       const spanV = view.v1 - view.v0
       const du = dx / props.width * spanU

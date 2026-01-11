@@ -233,8 +233,9 @@ function drawAxes() {
   // Frequency (X), bottom
   ctx.textAlign = 'center'; ctx.textBaseline = 'top'
   for (let i = 0; i <= ticks; i++) {
-    const ux = view.u0 + (i / ticks) * (view.u1 - view.u0)
-    const x = Math.round(ux * (w - 1)) + 0.5
+    const s = i / ticks
+    const ux = view.u0 + s * (view.u1 - view.u0)
+    const x = Math.round(s * (w - 1)) + 0.5
     ctx.beginPath(); ctx.moveTo(x, h - 14); ctx.lineTo(x, h - 1); ctx.stroke()
     const f = props.fStartHz + (props.fStopHz - props.fStartHz) * ux
     const label = f >= 1000 ? (f/1000).toFixed(1) + ' kHz' : Math.round(f) + ' Hz'
@@ -243,8 +244,9 @@ function drawAxes() {
   // Time (Y), left
   ctx.textAlign = 'right'; ctx.textBaseline = 'middle'
   for (let i = 0; i <= ticks; i++) {
-    const vy = view.v0 + (i / ticks) * (view.v1 - view.v0)
-    const y = Math.round(vy * (h - 1)) + 0.5
+    const s = i / ticks
+    const vy = view.v0 + s * (view.v1 - view.v0)
+    const y = Math.round(s * (h - 1)) + 0.5
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(8, y); ctx.stroke()
     const t = props.tStartSec + (props.tStopSec - props.tStartSec) * vy
     ctx.fillText(t.toFixed(2) + ' s', 36, y)
@@ -304,6 +306,8 @@ function attachInteractions() {
   const el = glCanvas.value
   const ov = overlayCanvas.value
   if (!el) return
+  let downPos = null
+  let moved = false
   const disposers = []
   const on = (target, event, handler, options) => {
     target.addEventListener(event, handler, options)
@@ -314,6 +318,8 @@ function attachInteractions() {
     dragging = true
     last.x = e.clientX
     last.y = e.clientY
+    downPos = { x: e.clientX, y: e.clientY }
+    moved = false
     if (el.setPointerCapture) el.setPointerCapture(e.pointerId)
     e.preventDefault()
   }
@@ -321,10 +327,19 @@ function attachInteractions() {
     if (!dragging) return
     dragging = false
     if (el.releasePointerCapture) el.releasePointerCapture(e.pointerId)
+    if (!props.enableAdd && !selecting && !moved && downPos) {
+      const rect = el.getBoundingClientRect()
+      const x = e.clientX - rect.left
+      const y = e.clientY - rect.top
+      const ann = hitTest(x, y)
+      if (ann) emit('click-annotation', ann)
+    }
+    downPos = null
   }
   const onPointerCancel = (e) => {
     dragging = false
     if (el.releasePointerCapture) el.releasePointerCapture(e.pointerId)
+    downPos = null
   }
   const onPointerMove = (e) => {
     if (!dragging) return
@@ -332,6 +347,11 @@ function attachInteractions() {
     const dy = e.clientY - last.y
     last.x = e.clientX
     last.y = e.clientY
+    if (!moved && downPos) {
+      const mx = e.clientX - downPos.x
+      const my = e.clientY - downPos.y
+      moved = (mx * mx + my * my) > 9
+    }
     const spanU = view.u1 - view.u0
     const spanV = view.v1 - view.v0
     const du = dx / props.width * spanU
