@@ -1,0 +1,20 @@
+{
+  "name": "nuxt-vuetify-frontend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nuxt dev",
+    "build": "nuxt build",
+    "start": "nuxt start"
+  },
+  "dependencies": {
+    "nuxt": "^3.12.0",
+    "vuetify": "^3.6.0",
+    "@mdi/font": "^7.4.47"
+  },
+  "devDependencies": {
+    "vite-plugin-vuetify": "^2.0.4",
+    "sass": "^1.77.0"
+  }
+}
+
