@@ -578,6 +578,13 @@ watch(
   { flush: 'post' }
 )
 
+// Redraw overlay when annotations update.
+watch(
+  () => props.annotations,
+  () => { drawOverlay() },
+  { deep: true, flush: 'post' }
+)
+
 // Hit-test annotations in screen pixels.
 function hitTest(px: number, py: number) {
   const w = props.width, h = props.height

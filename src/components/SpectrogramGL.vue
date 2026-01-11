@@ -540,6 +540,13 @@ watch(
   // Run after DOM updates so canvas resize doesn't wipe freshly drawn axes.
   { flush: 'post' }
 )
+
+// Redraw overlay when annotations update.
+watch(
+  () => props.annotations,
+  () => { drawOverlay() },
+  { deep: true, flush: 'post' }
+)
 </script>
 
 <style scoped>
