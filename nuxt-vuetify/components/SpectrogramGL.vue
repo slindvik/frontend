@@ -1,5 +1,6 @@
 <template>
   <div class="spectrogram" :style="{ width: width + 'px', height: height + 'px', position: 'relative' }">
+    <!-- Layered canvases: GL image, axes, and interaction overlay -->
     <canvas ref="glCanvas" :width="width" :height="height" style="width: 100%; height: 100%; display:block" />
     <canvas ref="axisCanvas" :width="width" :height="height" style="position:absolute; inset:0; pointer-events:none" />
     <canvas ref="overlayCanvas" :width="width" :height="height" :style="overlayStyle" />
@@ -18,7 +19,7 @@ import { onMounted, onBeforeUnmount, watch, ref, computed } from 'vue'
 type ColormapName = 'viridis' | 'magma' | 'plasma' | 'inferno'
 
 const props = defineProps<{ 
-  // Flattened row-major array of size (nTimes * nFreqs)
+  // Flattened row-major array of size (nTimes * nFreqs); time is rows, frequency is columns.
   data: Float32Array | number[]
   nTimes: number
   nFreqs: number
@@ -42,6 +43,7 @@ const glCanvas = ref<HTMLCanvasElement | null>(null)
 const axisCanvas = ref<HTMLCanvasElement | null>(null)
 const overlayCanvas = ref<HTMLCanvasElement | null>(null)
 
+// WebGL objects are stored here so we can recreate/cleanup on resize/fullscreen or context loss.
 let gl: WebGL2RenderingContext | null = null
 let program: WebGLProgram | null = null
 let vao: WebGLVertexArrayObject | null = null
@@ -50,10 +52,11 @@ let cmapTexture: WebGLTexture | null = null
 let selecting = false
 let selStart = { x: 0, y: 0 }
 let selEnd = { x: 0, y: 0 }
-// View window in texture UV space [0,1], supports panning/zooming
+// View window in texture UV space [0,1], supports panning/zooming within the data.
 let view = { u0: 0, u1: 1, v0: 0, v1: 1 }
 let dragging = false
 let last = { x: 0, y: 0 }
+let detachInteractions: (() => void) | null = null
 
 const emit = defineEmits<{
   (e: 'add-annotation', box: { u0: number, u1: number, v0: number, v1: number }): void
@@ -77,6 +80,7 @@ const tooltipStyle = computed(() => ({
 const defaultMin = -120
 const defaultMax = 0
 
+// Compile a single shader and throw on errors with the info log.
 function makeShader(gl: WebGL2RenderingContext, type: number, source: string) {
   const shader = gl.createShader(type)!
   gl.shaderSource(shader, source)
@@ -89,6 +93,7 @@ function makeShader(gl: WebGL2RenderingContext, type: number, source: string) {
   return shader
 }
 
+// Link vertex + fragment shaders into a program.
 function makeProgram(gl: WebGL2RenderingContext, vsSrc: string, fsSrc: string) {
   const vs = makeShader(gl, gl.VERTEX_SHADER, vsSrc)
   const fs = makeShader(gl, gl.FRAGMENT_SHADER, fsSrc)
@@ -106,6 +111,7 @@ function makeProgram(gl: WebGL2RenderingContext, vsSrc: string, fsSrc: string) {
   return prog
 }
 
+// Build a 256-step RGBA colormap texture from key stops.
 function buildColormap(name: ColormapName): Uint8Array {
   // Small hardcoded 256-step colormaps (viridis default). Values are RGBA.
   // To keep size reasonable, generate via interpolation between key stops.
@@ -142,6 +148,7 @@ function buildColormap(name: ColormapName): Uint8Array {
   return out
 }
 
+// Normalize dB values into 0-255 range for an 8-bit texture.
 function toUint8(data: Float32Array | number[], minDb: number, maxDb: number): { bytes: Uint8Array } {
   const n = data.length
   const out = new Uint8Array(n)
@@ -153,6 +160,7 @@ function toUint8(data: Float32Array | number[], minDb: number, maxDb: number): {
   return { bytes: out }
 }
 
+// Initialize GL resources, upload textures, and draw initial frame.
 function initGL() {
   if (!glCanvas.value) return
   gl = glCanvas.value.getContext('webgl2', { preserveDrawingBuffer: true }) as WebGL2RenderingContext
@@ -183,7 +191,7 @@ function initGL() {
   gl.enableVertexAttribArray(1)
   gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 16, 8)
 
-  // Colormap texture (256x1 RGBA)
+  // Colormap lookup texture (256x1 RGBA).
   cmapTexture = gl.createTexture()!
   gl.bindTexture(gl.TEXTURE_2D, cmapTexture)
   const cmap = buildColormap((props.colormap ?? 'viridis') as ColormapName)
@@ -199,6 +207,7 @@ function initGL() {
   drawOverlay()
 }
 
+// Upload current spectrogram data as a single-channel texture.
 function uploadDataTexture() {
   if (!gl) return
   const minDb = props.minDb ?? defaultMin
@@ -216,10 +225,13 @@ function uploadDataTexture() {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
 }
 
+// Render the spectrogram quad with the current view window.
 function draw() {
   if (!gl || !program) return
-  if (props.width <= 0 || props.height <= 0) return
-  gl.viewport(0, 0, props.width, props.height)
+  const w = gl.drawingBufferWidth || props.width
+  const h = gl.drawingBufferHeight || props.height
+  if (w <= 0 || h <= 0) return
+  gl.viewport(0, 0, w, h)
   gl.clearColor(0, 0, 0, 1)
   gl.clear(gl.COLOR_BUFFER_BIT)
   gl.useProgram(program)
@@ -237,6 +249,7 @@ function draw() {
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
 }
 
+// Draw axes/ticks using a 2D canvas overlay.
 function drawAxes() {
   if (!axisCanvas.value) return
   const ctx = axisCanvas.value.getContext('2d')!
@@ -303,6 +316,7 @@ function drawAxes() {
   ctx.restore()
 }
 
+// Draw annotation rectangles and active selection.
 function drawOverlay() {
   if (!overlayCanvas.value) return
   const ctx = overlayCanvas.value.getContext('2d')!
@@ -343,33 +357,47 @@ function drawOverlay() {
   }
 }
 
+// Initialize GL and draw a couple of frames to ensure textures are ready.
 onMounted(() => {
   initGL()
   requestAnimationFrame(() => draw())
   setTimeout(() => draw(), 60)
-  // Handle WebGL context loss during fullscreen or resize
+  const disposers: Array<() => void> = []
+  const on = (
+    target: EventTarget,
+    event: string,
+    handler: EventListenerOrEventListenerObject,
+    options?: boolean | AddEventListenerOptions
+  ) => {
+    target.addEventListener(event, handler, options)
+    disposers.push(() => target.removeEventListener(event, handler, options))
+  }
+
+  // Handle WebGL context loss during fullscreen or resize.
   if (glCanvas.value) {
     const onLost = (e: Event) => { e.preventDefault() }
     const onRestored = () => { initGL() }
-    glCanvas.value.addEventListener('webglcontextlost', onLost as any, false)
-    glCanvas.value.addEventListener('webglcontextrestored', onRestored as any, false)
+    on(glCanvas.value, 'webglcontextlost', onLost as any, false)
+    on(glCanvas.value, 'webglcontextrestored', onRestored as any, false)
   }
+  // Add-mode interactions on the overlay canvas.
   const ov = overlayCanvas.value
   if (ov) {
-    ov.addEventListener('mousedown', (e) => {
+    const onOverlayMouseDown = (e: MouseEvent) => {
       if (!props.enableAdd) return
       selecting = true
       selStart.x = e.offsetX; selStart.y = e.offsetY
       selEnd.x = e.offsetX; selEnd.y = e.offsetY
       drawOverlay()
-    })
-    window.addEventListener('mousemove', (e) => {
+    }
+    const onOverlayMouseMove = (e: MouseEvent) => {
       if (selecting) {
         const rect = ov.getBoundingClientRect()
         selEnd.x = Math.max(0, Math.min(props.width, e.clientX - rect.left))
         selEnd.y = Math.max(0, Math.min(props.height, e.clientY - rect.top))
         drawOverlay()
       } else {
+        // Hover detection for annotations and data probe.
         const rect = ov.getBoundingClientRect()
         const x = e.clientX - rect.left
         const y = e.clientY - rect.top
@@ -377,79 +405,133 @@ onMounted(() => {
         const ann = hitTest(x, y)
         if (ann) emit('hover-annotation', ann as any)
       }
-    })
-    window.addEventListener('mouseup', () => {
+    }
+    const onOverlayMouseUp = () => {
       if (!selecting) return
       selecting = false
+      // Convert pixel selection to UV space and emit.
       const x0 = Math.min(selStart.x, selEnd.x) / (props.width - 1)
       const x1 = Math.max(selStart.x, selEnd.x) / (props.width - 1)
       const y0 = Math.min(selStart.y, selEnd.y) / (props.height - 1)
       const y1 = Math.max(selStart.y, selEnd.y) / (props.height - 1)
       emit('add-annotation', { u0: x0, u1: x1, v0: y0, v1: y1 })
       drawOverlay()
-    })
-    ov.addEventListener('click', (e) => {
+    }
+    const onOverlayClick = (e: MouseEvent) => {
       const rect = ov.getBoundingClientRect()
       const x = e.clientX - rect.left
       const y = e.clientY - rect.top
       const ann = hitTest(x, y)
       if (ann) emit('click-annotation', ann as any)
-    })
+    }
+    const onOverlayMouseLeave = () => { tooltip.value.visible = false; probe.value.has = false }
+    on(ov, 'mousedown', onOverlayMouseDown)
+    on(window, 'mousemove', onOverlayMouseMove)
+    on(window, 'mouseup', onOverlayMouseUp)
+    on(ov, 'click', onOverlayClick)
+    on(ov, 'mouseleave', onOverlayMouseLeave)
   }
-  // Pan/zoom interactions on the GL canvas
+  // Pan/zoom interactions on the GL canvas.
   if (glCanvas.value) {
     const el = glCanvas.value
-    el.addEventListener('mousedown', (e: MouseEvent) => { dragging = true; last.x = e.offsetX; last.y = e.offsetY })
-    window.addEventListener('mouseup', () => { dragging = false })
-    window.addEventListener('mousemove', (e: MouseEvent) => {
-      if (!dragging) return
-      const rect = el.getBoundingClientRect()
-      const dx = e.clientX - rect.left - last.x
-      const dy = e.clientY - rect.top - last.y
-      last.x += dx; last.y += dy
-      const du = dx / props.width * (view.u1 - view.u0)
-      const dv = dy / props.height * (view.v1 - view.v0)
-      view.u0 = Math.max(0, Math.min(1 - (view.u1 - view.u0), view.u0 - du))
-      view.u1 = view.u0 + (view.u1 - view.u0)
-      view.v0 = Math.max(0, Math.min(1 - (view.v1 - view.v0), view.v0 - dv))
-      view.v1 = view.v0 + (view.v1 - view.v0)
-      draw(); drawAxes(); drawOverlay()
-    })
-    el.addEventListener('wheel', (e: WheelEvent) => {
+    const onPointerDown = (e: PointerEvent) => {
+      if (props.enableAdd || e.button !== 0) return
+      dragging = true
+      last.x = e.clientX
+      last.y = e.clientY
+      if (el.setPointerCapture) el.setPointerCapture(e.pointerId)
       e.preventDefault()
-      const factor = e.deltaY < 0 ? 0.9 : 1.1
-      // Zoom centered on canvas center (can be adjusted to cursor later)
-      const cx = 0.5, cy = 0.5
-      const uSpan = (view.u1 - view.u0) * factor
-      const vSpan = (view.v1 - view.v0) * factor
-      let u0 = cx - uSpan/2, u1 = cx + uSpan/2
-      let v0 = cy - vSpan/2, v1 = cy + vSpan/2
-      u0 = Math.max(0, u0); u1 = Math.min(1, u1)
-      v0 = Math.max(0, v0); v1 = Math.min(1, v1)
-      if (u1 - u0 < 0.01) { u0 = view.u0; u1 = view.u1 }
-      if (v1 - v0 < 0.01) { v0 = view.v0; v1 = view.v1 }
-      view.u0 = u0; view.u1 = u1; view.v0 = v0; view.v1 = v1
+    }
+    const onPointerUp = (e: PointerEvent) => {
+      if (!dragging) return
+      dragging = false
+      if (el.releasePointerCapture) el.releasePointerCapture(e.pointerId)
+    }
+    const onPointerCancel = (e: PointerEvent) => {
+      dragging = false
+      if (el.releasePointerCapture) el.releasePointerCapture(e.pointerId)
+    }
+    const onPointerMove = (e: PointerEvent) => {
+      if (!dragging) return
+      const dx = e.clientX - last.x
+      const dy = e.clientY - last.y
+      last.x = e.clientX
+      last.y = e.clientY
+      const spanU = view.u1 - view.u0
+      const spanV = view.v1 - view.v0
+      const du = dx / props.width * spanU
+      const dv = dy / props.height * spanV
+      view.u0 = Math.max(0, Math.min(1 - spanU, view.u0 - du))
+      view.u1 = view.u0 + spanU
+      view.v0 = Math.max(0, Math.min(1 - spanV, view.v0 - dv))
+      view.v1 = view.v0 + spanV
       draw(); drawAxes(); drawOverlay()
-    }, { passive: false })
+    }
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      if (dragging || selecting) return
+      const w = props.width
+      const h = props.height
+      if (w <= 0 || h <= 0) return
+      const factor = e.deltaY < 0 ? 0.9 : 1.1
+      const rect = el.getBoundingClientRect()
+      const x = Math.max(0, Math.min(w - 1, e.clientX - rect.left))
+      const y = Math.max(0, Math.min(h - 1, e.clientY - rect.top))
+      const tu = x / Math.max(1, (w - 1))
+      const tv = y / Math.max(1, (h - 1))
+      const uSpan0 = view.u1 - view.u0
+      const vSpan0 = view.v1 - view.v0
+      const minSpan = 0.01
+      const uSpan1 = Math.max(minSpan, Math.min(1, uSpan0 * factor))
+      const vSpan1 = Math.max(minSpan, Math.min(1, vSpan0 * factor))
+      const u = view.u0 + tu * uSpan0
+      const v = view.v0 + tv * vSpan0
+      let u0 = u - tu * uSpan1
+      let v0 = v - tv * vSpan1
+      u0 = Math.max(0, Math.min(1 - uSpan1, u0))
+      v0 = Math.max(0, Math.min(1 - vSpan1, v0))
+      view.u0 = u0; view.u1 = u0 + uSpan1
+      view.v0 = v0; view.v1 = v0 + vSpan1
+      draw(); drawAxes(); drawOverlay()
+    }
+    on(el, 'pointerdown', onPointerDown)
+    on(el, 'pointerup', onPointerUp)
+    on(el, 'pointercancel', onPointerCancel)
+    on(el, 'pointermove', onPointerMove)
+    on(el, 'wheel', onWheel, { passive: false })
   }
   if (glCanvas.value) {
-    glCanvas.value.addEventListener('mousemove', (e: MouseEvent) => {
+    // Show probe tooltip when not in add-mode as well.
+    const onElMouseMove = (e: MouseEvent) => {
       const rect = (glCanvas.value as HTMLCanvasElement).getBoundingClientRect()
       const x = e.clientX - rect.left
       const y = e.clientY - rect.top
       updateProbeTooltip(x, y, !(props.enableAdd ?? false))
-    })
+    }
+    on(glCanvas.value, 'mousemove', onElMouseMove)
+  }
+
+  detachInteractions = () => {
+    for (const dispose of disposers) dispose()
+    disposers.length = 0
   }
 })
 
 onBeforeUnmount(() => {
+  if (detachInteractions) detachInteractions()
   // cleanup
   if (gl && program) gl.deleteProgram(program)
   if (gl && vao) gl.deleteVertexArray(vao)
   if (gl && dataTexture) gl.deleteTexture(dataTexture)
   if (gl && cmapTexture) gl.deleteTexture(cmapTexture)
+  program = null
+  vao = null
+  dataTexture = null
+  cmapTexture = null
+  gl = null
 })
 
+// Rebuild textures and redraw when data or colormap changes.
 watch(() => [props.data, props.dataVersion, props.nTimes, props.nFreqs, props.minDb, props.maxDb, props.colormap], () => {
   if (!gl) return
   // Rebuild colormap if changed
@@ -464,13 +546,19 @@ watch(() => [props.data, props.dataVersion, props.nTimes, props.nFreqs, props.mi
   drawOverlay()
 })
 
-watch(() => [props.width, props.height, props.fStartHz, props.fStopHz, props.tStartSec, props.tStopSec], () => {
-  // Resize + redraw axes if dimensions or scales change
-  draw()
-  drawAxes()
-  drawOverlay()
-})
+watch(
+  () => [props.width, props.height, props.fStartHz, props.fStopHz, props.tStartSec, props.tStopSec],
+  () => {
+    // Resize + redraw axes if dimensions or scales change.
+    draw()
+    drawAxes()
+    drawOverlay()
+  },
+  // Run after DOM updates so canvas resize doesn't wipe freshly drawn axes.
+  { flush: 'post' }
+)
 
+// Hit-test annotations in screen pixels.
 function hitTest(px: number, py: number) {
   const w = props.width, h = props.height
   const anns = props.annotations ?? []
@@ -486,6 +574,7 @@ function hitTest(px: number, py: number) {
   return null
 }
 
+// Map cursor to data indices and update the tooltip + readout panel.
 function updateProbeTooltip(px: number, py: number, show: boolean) {
   if (!show) { tooltip.value.visible = false; probe.value.has = false; return }
   const w = props.width, h = props.height

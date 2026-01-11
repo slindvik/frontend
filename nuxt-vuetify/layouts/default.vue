@@ -40,6 +40,7 @@ import { useRoute } from 'vue-router'
 const drawer = ref(true)
 const theme = useTheme()
 const isDark = computed(() => theme.global.current.value.dark)
+// Toggle between light and dark themes.
 const toggleTheme = () => {
   theme.global.name.value = isDark.value ? 'light' : 'dark'
 }
@@ -47,4 +48,3 @@ const toggleTheme = () => {
 const route = useRoute()
 const isRoute = (path: string) => route.path === path
 </script>
-

@@ -1,6 +1,7 @@
 <template>
   <v-row dense>
     <v-col cols="12" md="8">
+      <!-- Feature intro card -->
       <HelloCard />
     </v-col>
     <v-col cols="12" md="4">
@@ -19,4 +20,3 @@
 <script setup>
 import HelloCard from '../components/HelloCard.vue'
 </script>
-

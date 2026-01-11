@@ -44,6 +44,7 @@ const form = reactive({
   about: ''
 })
 
+// Lightweight demo validation rules.
 const rules = {
   required: v => !!v || 'Required',
   email: v => /.+@.+\..+/.test(v) || 'Invalid email',
@@ -62,4 +63,3 @@ function submit() {
   alert(`Submitted: ${JSON.stringify(form, null, 2)}`)
 }
 </script>
-

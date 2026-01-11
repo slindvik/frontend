@@ -1,5 +1,6 @@
 <template>
   <div ref="container" class="sgc-container" :style="containerStyle">
+    <!-- GL renderer sized to the container -->
     <SpectrogramGL
       :key="fsKey"
       v-bind="passThroughProps"
@@ -45,15 +46,18 @@ const container = ref(null)
 const cw = ref(0)
 const ch = ref(0)
 const isFs = ref(false)
+// Increment to force remount of the GL component after fullscreen transitions.
 const fsKey = ref(0)
 let ro
 
+// Container controls layout and fullscreen sizing for the WebGL view.
 const containerStyle = computed(() => ({
   position: 'relative',
   width: '100%',
   height: isFs.value ? '100vh' : props.initialHeight + 'px',
 }))
 
+// Proxy props/events to the WebGL renderer while keeping this container focused on layout.
 const passThroughProps = computed(() => ({
   data: props.data,
   nTimes: props.nTimes,
@@ -73,6 +77,7 @@ const passThroughProps = computed(() => ({
   onClickAnnotation: (a) => emit('click-annotation', a),
 }))
 
+// Measure container and clamp to positive integers for WebGL sizing.
 function updateSize() {
   if (!container.value) return
   const rect = container.value.getBoundingClientRect()
@@ -80,6 +85,7 @@ function updateSize() {
   ch.value = Math.max(1, Math.floor(rect.height))
 }
 
+// Fullscreen transitions can be jittery; re-measure a few times and remount GL.
 function onFsChange() {
   isFs.value = !!document.fullscreenElement
   // Give layout time to settle and then measure a few times
@@ -91,21 +97,25 @@ function onFsChange() {
   setTimeout(() => { fsKey.value++ }, 210)
 }
 
+// Request fullscreen on the container element.
 async function enterFs() {
   if (!container.value) return
   try { await container.value.requestFullscreen() } catch {}
 }
 
+// Exit fullscreen if supported.
 async function exitFs() {
   try { await document.exitFullscreen() } catch {}
 }
 
+// Toggle fullscreen based on current state.
 function toggleFs() {
   if (isFs.value) exitFs(); else enterFs()
 }
 
 onMounted(() => {
   updateSize()
+  // Track container size changes from layout and window resize.
   ro = new ResizeObserver(updateSize)
   if (container.value) ro.observe(container.value)
   document.addEventListener('fullscreenchange', onFsChange)

@@ -3,6 +3,7 @@
     <v-card-title class="text-h6">Hello from Vuetify</v-card-title>
     <v-card-text>
       <div class="mb-2">This starter includes:</div>
+      <!-- Quick feature list -->
       <v-list density="compact">
         <v-list-item prepend-icon="mdi-vuetify" title="Vuetify 3 + Vite" />
         <v-list-item prepend-icon="mdi-router" title="Vue Router" />
@@ -20,4 +21,3 @@
 
 <script setup>
 </script>
-

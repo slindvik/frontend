@@ -10,6 +10,7 @@
     </v-card-title>
     <v-divider />
     <v-card-text>
+      <!-- Interactive spectrogram demo -->
       <SpectrogramContainer
         :data="data"
         :nTimes="nTimes"
@@ -38,7 +39,7 @@
 import { ref, onMounted } from 'vue'
 import SpectrogramContainer from '~/components/SpectrogramContainer.vue'
 
-// Demo dimensions — large enough to stress test but manageable
+// Demo resolution and display height.
 const nFreqs = 2048
 const nTimes = 1024
 const width = 900
@@ -48,7 +49,7 @@ const maxDb = ref(0)
 const cmaps = ['viridis', 'magma', 'plasma', 'inferno']
 const cmap = ref('viridis')
 
-// Fake signal params for axes
+// Fake signal parameters for axes labels.
 const fs = 48000 // sample rate
 const duration = 10 // seconds
 
@@ -58,34 +59,36 @@ const enableAdd = ref(false)
 const newLabel = ref('Region')
 
 onMounted(() => {
-  // Generate synthetic data: multiple chirps and noise in dB scale
+  // Generate synthetic spectrogram data with three moving peaks + noise.
   const arr = data.value
   function gauss(x: number, mu: number, sigma: number) { return Math.exp(-0.5 * Math.pow((x - mu) / sigma, 2)) }
   for (let t = 0; t < nTimes; t++) {
     const tt = t / (nTimes - 1)
     for (let f = 0; f < nFreqs; f++) {
       const ff = f / (nFreqs - 1)
-      // three moving peaks
+      // Three moving peaks.
       const p1 = gauss(ff, 0.2 + 0.15 * tt, 0.01)
       const p2 = gauss(ff, 0.6 - 0.2 * tt, 0.02)
       const p3 = gauss(ff, 0.85, 0.03) * Math.sin(8 * Math.PI * tt) ** 2
       const noise = (Math.random() * 0.05)
-      // linear power -> dB
+      // Linear power -> dB.
       const power = 0.001 + 0.8 * (p1 + 0.8 * p2 + 0.6 * p3) + noise
       const db = 10 * Math.log10(power)
       arr[t * nFreqs + f] = db
     }
   }
-  // Reassign to trigger spectrogram update (change reference)
+  // Reassign to trigger spectrogram update (change reference).
   data.value = new Float32Array(arr)
 })
 
 function onAdd(a: {u0:number,u1:number,v0:number,v1:number}) {
+  // a: {u0,u1,v0,v1} in normalized texture space from the overlay selection.
   const id = Math.random().toString(36).slice(2)
   annotations.value.push({ id, ...a, label: newLabel.value })
 }
 
 function onClick(a: any) {
+  // Example: convert from UV box to Hz/sec for logging.
   const f0 = 0, f1 = fs/2, t0 = 0, t1 = duration
   const info = {
     id: a.id,

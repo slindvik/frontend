@@ -3,6 +3,7 @@
     <v-card-title class="text-h6">Hello from Nuxt + Vuetify</v-card-title>
     <v-card-text>
       <div class="mb-2">This starter includes:</div>
+      <!-- Quick feature list -->
       <v-list density="compact">
         <v-list-item prepend-icon="mdi-nuxt" title="Nuxt 3" />
         <v-list-item prepend-icon="mdi-vuetify" title="Vuetify 3" />
@@ -20,4 +21,3 @@
 
 <script setup>
 </script>
-

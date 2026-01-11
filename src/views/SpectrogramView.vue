@@ -10,6 +10,7 @@
     </v-card-title>
     <v-divider />
     <v-card-text>
+      <!-- Interactive spectrogram demo -->
       <SpectrogramContainer
         :data="data"
         :nTimes="nTimes"
@@ -38,6 +39,7 @@
 import { ref, onMounted } from 'vue'
 import SpectrogramContainer from '../components/SpectrogramContainer.vue'
 
+// Demo resolution and display height.
 const nFreqs = 2048
 const nTimes = 1024
 const width = 900 // retained for generating data scale only
@@ -47,6 +49,7 @@ const maxDb = ref(0)
 const cmaps = ['viridis', 'magma', 'plasma', 'inferno']
 const cmap = ref('viridis')
 
+// Fake signal parameters for axes labels.
 const fs = 48000
 const duration = 10
 
@@ -56,6 +59,7 @@ const enableAdd = ref(false)
 const newLabel = ref('Region')
 
 onMounted(() => {
+  // Generate synthetic spectrogram data with three moving peaks + noise.
   const arr = data.value
   function gauss(x, mu, sigma) { return Math.exp(-0.5 * Math.pow((x - mu) / sigma, 2)) }
   for (let t = 0; t < nTimes; t++) {
@@ -76,13 +80,13 @@ onMounted(() => {
 })
 
 function onAdd(a) {
-  // a: {u0,u1,v0,v1} in normalized texture space
+  // a: {u0,u1,v0,v1} in normalized texture space from the overlay selection.
   const id = Math.random().toString(36).slice(2)
   annotations.value.push({ id, ...a, label: newLabel.value })
 }
 
 function onClick(a) {
-  // Example: convert to domain units and log
+  // Example: convert from UV box to Hz/sec for logging.
   const f0 = 0, f1 = fs/2, t0 = 0, t1 = duration
   const info = {
     id: a.id,

@@ -55,6 +55,7 @@ const items = [
   { name: 'KitKat', calories: 518, fat: 26.0, carbs: 65, protein: 7.0 },
 ]
 
+// Simple client-side search across visible columns.
 const filtered = computed(() => {
   const q = search.value.trim().toLowerCase()
   if (!q) return items
@@ -66,4 +67,3 @@ const filtered = computed(() => {
   )
 })
 </script>
-
