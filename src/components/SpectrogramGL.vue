@@ -30,6 +30,8 @@ const props = defineProps({
   fStopHz: { type: Number, default: 1 },
   tStartSec: { type: Number, default: 0 },
   tStopSec: { type: Number, default: 1 },
+  tStartTimestampMs: { type: Number, default: null },
+  tStepSec: { type: Number, default: 1 },
   dataVersion: { type: Number, default: 0 },
   annotations: { type: Array, default: () => [] }, // { id?, u0,u1,v0,v1,label? }
   enableAdd: { type: Boolean, default: false },
@@ -44,8 +46,10 @@ const overlayCanvas = ref(null)
 let gl = null
 let program = null
 let vao = null
-let dataTexture = null
+let dataTextures = []
+let tileRanges = []
 let cmapTexture = null
+let maxTextureSize = 0
 
 // View window in texture UV space [0,1], supports panning/zooming within the data.
 let view = { u0: 0, u1: 1, v0: 0, v1: 1 }
@@ -71,6 +75,23 @@ const tooltipStyle = computed(() => ({
   fontSize: '12px', pointerEvents: 'none', zIndex: 2
 }))
 const probe = ref({ has: false, tStr: '', fStr: '', dbStr: '' })
+
+function formatTimestampLabel(ms) {
+  if (!Number.isFinite(ms)) return '—'
+  const dt = new Date(ms)
+  if (Number.isNaN(dt.getTime())) return '—'
+  const yyyy = dt.getUTCFullYear()
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0')
+  const dd = String(dt.getUTCDate()).padStart(2, '0')
+  const hh = String(dt.getUTCHours()).padStart(2, '0')
+  const mi = String(dt.getUTCMinutes()).padStart(2, '0')
+  const ss = String(dt.getUTCSeconds()).padStart(2, '0')
+  return `${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss}`
+}
+
+function hasTimestampAxis() {
+  return Number.isFinite(props.tStartTimestampMs)
+}
 
 // Compile a single shader and throw on errors with the info log.
 function makeShader(gl, type, source) {
@@ -146,7 +167,7 @@ function initGL() {
   if (!gl) { console.warn('WebGL2 not available'); return }
 
   const vs = `#version 300 es\nlayout(location=0) in vec2 aPos; layout(location=1) in vec2 aUV; out vec2 vUV; uniform vec4 uView; void main(){ vUV = vec2(mix(uView.x, uView.y, aUV.x), mix(uView.z, uView.w, aUV.y)); gl_Position = vec4(aPos,0.0,1.0);} `
-  const fs = `#version 300 es\nprecision highp float; in vec2 vUV; uniform sampler2D uData; uniform sampler2D uCmap; out vec4 frag; void main(){ float v = texture(uData, vUV).r; frag = texture(uCmap, vec2(v, 0.5)); } `
+  const fs = `#version 300 es\nprecision highp float; in vec2 vUV; uniform sampler2D uData; uniform sampler2D uCmap; uniform vec2 uTile; out vec4 frag; void main(){ if (vUV.x < uTile.x || vUV.x > uTile.y) { discard; } float u = (vUV.x - uTile.x) / max(1e-6, (uTile.y - uTile.x)); float v = texture(uData, vec2(u, vUV.y)).r; frag = texture(uCmap, vec2(v, 0.5)); } `
   program = makeProgram(gl, vs, fs)
 
   vao = gl.createVertexArray()
@@ -175,25 +196,50 @@ function initGL() {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
 
-  uploadDataTexture()
+  maxTextureSize = Math.max(1, gl.getParameter(gl.MAX_TEXTURE_SIZE) || 0)
+  uploadDataTextures()
   draw()
   drawAxes()
   drawOverlay()
   attachInteractions()
 }
 
-// Upload current spectrogram data as a single-channel texture.
-function uploadDataTexture() {
+function clearDataTextures() {
+  for (const tex of dataTextures) {
+    if (tex) gl.deleteTexture(tex)
+  }
+  dataTextures = []
+  tileRanges = []
+}
+
+// Upload current spectrogram data as tiled single-channel textures.
+function uploadDataTextures() {
   if (!gl) return
+  clearDataTextures()
   const bytes = toUint8(props.data, props.minDb, props.maxDb)
-  if (!dataTexture) dataTexture = gl.createTexture()
-  gl.bindTexture(gl.TEXTURE_2D, dataTexture)
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, props.nFreqs, props.nTimes, 0, gl.RED, gl.UNSIGNED_BYTE, bytes)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+  const maxSize = Math.max(1, maxTextureSize || props.nFreqs)
+  const tileCount = Math.max(1, Math.ceil(props.nFreqs / maxSize))
+  for (let t = 0; t < tileCount; t++) {
+    const start = t * maxSize
+    const end = Math.min(props.nFreqs, start + maxSize)
+    const width = end - start
+    const tileBytes = new Uint8Array(props.nTimes * width)
+    for (let row = 0; row < props.nTimes; row++) {
+      const srcOffset = row * props.nFreqs + start
+      const dstOffset = row * width
+      tileBytes.set(bytes.subarray(srcOffset, srcOffset + width), dstOffset)
+    }
+    const tex = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, tex)
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, width, props.nTimes, 0, gl.RED, gl.UNSIGNED_BYTE, tileBytes)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    dataTextures.push(tex)
+    tileRanges.push({ start, end })
+  }
 }
 
 // Render the spectrogram quad with the current view window.
@@ -206,15 +252,26 @@ function draw() {
   gl.clearColor(0, 0, 0, 1)
   gl.clear(gl.COLOR_BUFFER_BIT)
   gl.useProgram(program)
-  gl.activeTexture(gl.TEXTURE0)
-  gl.bindTexture(gl.TEXTURE_2D, dataTexture)
-  gl.uniform1i(gl.getUniformLocation(program, 'uData'), 0)
   gl.activeTexture(gl.TEXTURE1)
   gl.bindTexture(gl.TEXTURE_2D, cmapTexture)
   gl.uniform1i(gl.getUniformLocation(program, 'uCmap'), 1)
   gl.uniform4f(gl.getUniformLocation(program, 'uView'), view.u0, view.u1, view.v0, view.v1)
   gl.bindVertexArray(vao)
-  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+  const uDataLoc = gl.getUniformLocation(program, 'uData')
+  const uTileLoc = gl.getUniformLocation(program, 'uTile')
+  const denom = Math.max(1, props.nFreqs - 1)
+  for (let t = 0; t < dataTextures.length; t++) {
+    const range = tileRanges[t]
+    if (!range) continue
+    const u0 = range.start / denom
+    const u1 = Math.min(1, range.end / denom)
+    if (u1 < view.u0 || u0 > view.u1) continue
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, dataTextures[t])
+    gl.uniform1i(uDataLoc, 0)
+    gl.uniform2f(uTileLoc, u0, u1)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+  }
 }
 
 // Draw axes/ticks using a 2D canvas overlay.
@@ -243,13 +300,28 @@ function drawAxes() {
   }
   // Time (Y), left
   ctx.textAlign = 'right'; ctx.textBaseline = 'middle'
+  const timeLabels = []
+  let maxLabelWidth = 0
   for (let i = 0; i <= ticks; i++) {
     const s = i / ticks
     const vy = view.v0 + s * (view.v1 - view.v0)
+    let label = ''
+    if (hasTimestampAxis()) {
+      const row = (props.nTimes - 1) * vy
+      const tMs = props.tStartTimestampMs + row * props.tStepSec * 1000
+      label = formatTimestampLabel(tMs)
+    } else {
+      const t = props.tStartSec + (props.tStopSec - props.tStartSec) * vy
+      label = t.toFixed(2) + ' s'
+    }
+    timeLabels.push({ s, label })
+    maxLabelWidth = Math.max(maxLabelWidth, ctx.measureText(label).width)
+  }
+  const labelX = Math.min(w - 4, Math.max(36, Math.ceil(maxLabelWidth) + 10))
+  for (const { s, label } of timeLabels) {
     const y = Math.round(s * (h - 1)) + 0.5
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(8, y); ctx.stroke()
-    const t = props.tStartSec + (props.tStopSec - props.tStartSec) * vy
-    ctx.fillText(t.toFixed(2) + ' s', 36, y)
+    ctx.fillText(label, labelX, y)
   }
 }
 
@@ -495,9 +567,16 @@ function updateProbeTooltip(px, py, show) {
   const f0 = props.fStartHz, f1 = props.fStopHz
   const t0 = props.tStartSec, t1 = props.tStopSec
   const fHz = f0 + u * (f1 - f0)
-  const tSec = t0 + v * (t1 - t0)
   const fStr = fHz >= 1000 ? (fHz / 1000).toFixed(2) + ' kHz' : Math.round(fHz) + ' Hz'
-  const tStr = tSec.toFixed(2) + ' s'
+  let tStr = ''
+  if (hasTimestampAxis()) {
+    const row = v * (props.nTimes - 1)
+    const tMs = props.tStartTimestampMs + row * props.tStepSec * 1000
+    tStr = formatTimestampLabel(tMs)
+  } else {
+    const tSec = t0 + v * (t1 - t0)
+    tStr = tSec.toFixed(2) + ' s'
+  }
   tooltip.value = { visible: true, x: px, y: py, text: `${tStr}, ${fStr}, ${db} dB` }
   probe.value = { has: true, tStr, fStr, dbStr: `${db} dB` }
 }
@@ -516,11 +595,11 @@ onBeforeUnmount(() => {
   if (detachInteractions) detachInteractions()
   if (gl && program) gl.deleteProgram(program)
   if (gl && vao) gl.deleteVertexArray(vao)
-  if (gl && dataTexture) gl.deleteTexture(dataTexture)
+  if (gl && dataTextures.length) clearDataTextures()
   if (gl && cmapTexture) gl.deleteTexture(cmapTexture)
   program = null
   vao = null
-  dataTexture = null
+  dataTextures = []
   cmapTexture = null
   gl = null
 })
@@ -530,12 +609,12 @@ watch(() => [props.data, props.dataVersion, props.nTimes, props.nFreqs, props.mi
   if (!gl) return
   gl.bindTexture(gl.TEXTURE_2D, cmapTexture)
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, buildColormap(props.colormap))
-  uploadDataTexture(); draw(); drawAxes(); drawOverlay()
+  uploadDataTextures(); draw(); drawAxes(); drawOverlay()
 })
 
 // Redraw overlays if dimensions or axis scales change.
 watch(
-  () => [props.width, props.height, props.fStartHz, props.fStopHz, props.tStartSec, props.tStopSec],
+  () => [props.width, props.height, props.fStartHz, props.fStopHz, props.tStartSec, props.tStopSec, props.tStartTimestampMs, props.tStepSec],
   () => { draw(); drawAxes(); drawOverlay() },
   // Run after DOM updates so canvas resize doesn't wipe freshly drawn axes.
   { flush: 'post' }

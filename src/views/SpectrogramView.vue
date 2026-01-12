@@ -1,36 +1,28 @@
 <template>
   <v-card>
-    <v-card-title class="text-h6 d-flex align-center">Spectrogram Demo
-      <v-spacer />
-      <v-select v-model="cmap" :items="cmaps" label="Colormap" style="max-width: 180px" density="compact" hide-details/>
-      <v-text-field v-model.number="minDb" label="Min dB" type="number" density="compact" hide-details style="max-width: 120px" class="ms-2"/>
-      <v-text-field v-model.number="maxDb" label="Max dB" type="number" density="compact" hide-details style="max-width: 120px" class="ms-2"/>
-      <v-switch v-model="enableAdd" inset color="primary" label="Add rectangles" class="ms-4" />
-      <v-text-field v-model="newLabel" label="New label" density="compact" hide-details style="max-width: 180px" class="ms-2" />
+    <v-card-title class="text-h6 d-flex align-center">
+      <v-select v-model="cmap" :items="cmaps" label="Feed" density="compact" hide-details />
+      <v-spacer></v-spacer>
+      <v-select v-model="cmap" :items="cmaps" label="Colormap" style="max-width: 180px" density="compact"
+        hide-details />
+      <v-text-field v-model.number="minDb" label="Min dB" type="number" density="compact" hide-details
+        style="max-width: 120px" class="ms-2" />
+      <v-text-field v-model.number="maxDb" label="Max dB" type="number" density="compact" hide-details
+        style="max-width: 120px" class="ms-2" />
+      <v-btn size="small" class="ms-2" variant="tonal" @click="autoScale">
+        Auto scale
+      </v-btn>
+      <v-chip size="small" class="ms-2" variant="tonal">
+        Max texture {{ maxTextureSize ?? '—' }}
+      </v-chip>
     </v-card-title>
     <v-divider />
     <v-card-text>
       <!-- Interactive spectrogram demo -->
-      <SpectrogramContainer
-        :data="data"
-        :nTimes="nTimes"
-        :nFreqs="nFreqs"
-        :minDb="minDb"
-        :maxDb="maxDb"
-        :colormap="cmap"
-        :fStartHz="0"
-        :fStopHz="fs/2"
-        :tStartSec="0"
-        :tStopSec="duration"
-        :annotations="annotations"
-        :enableAdd="enableAdd"
-        :initialHeight="height"
-        @add-annotation="onAdd"
-        @click-annotation="onClick"
-      />
-      <div class="text-caption text-medium-emphasis mt-2">
-        Annotations: {{ annotations.length }} — click a rectangle to log it in console.
-      </div>
+      <SpectrogramContainer :data="data" :nTimes="nTimes" :nFreqs="nFreqs" :minDb="minDb" :maxDb="maxDb"
+        :colormap="cmap" :fStartHz="fStartHz" :fStopHz="fStopHz" :tStartSec="tStartSec" :tStopSec="tStopSec"
+        :tStartTimestampMs="tStartTimestampMs" :tStepSec="tStepSec" :annotations="annotations"
+        :enableAdd="enableAdd" :initialHeight="height" @add-annotation="onAdd" @click-annotation="onClick" />
     </v-card-text>
   </v-card>
 </template>
@@ -39,45 +31,111 @@
 import { ref, onMounted } from 'vue'
 import SpectrogramContainer from '../components/SpectrogramContainer.vue'
 
-// Demo resolution and display height.
-const nFreqs = 2048
-const nTimes = 1024
-const width = 900 // retained for generating data scale only
+const nFreqs = ref(1)
+const nTimes = ref(1)
 const height = 450
 const minDb = ref(-100)
 const maxDb = ref(0)
 const cmaps = ['viridis', 'magma', 'plasma', 'inferno']
 const cmap = ref('viridis')
+const maxTextureSize = ref(null)
 
-// Fake signal parameters for axes labels.
-const fs = 48000
-const duration = 10
+const fStartHz = ref(0)
+const fStopHz = ref(1)
+const tStartSec = ref(0)
+const tStopSec = ref(1)
+const tStartTimestampMs = ref(null)
+const tStepSec = ref(1)
 
-const data = ref(new Float32Array(nFreqs * nTimes))
+const data = ref(new Float32Array(1))
 const annotations = ref([])
 const enableAdd = ref(false)
 const newLabel = ref('Region')
 
 onMounted(() => {
-  // Generate synthetic spectrogram data with three moving peaks + noise.
-  const arr = data.value
-  function gauss(x, mu, sigma) { return Math.exp(-0.5 * Math.pow((x - mu) / sigma, 2)) }
-  for (let t = 0; t < nTimes; t++) {
-    const tt = t / (nTimes - 1)
-    for (let f = 0; f < nFreqs; f++) {
-      const ff = f / (nFreqs - 1)
-      const p1 = gauss(ff, 0.2 + 0.15 * tt, 0.01)
-      const p2 = gauss(ff, 0.6 - 0.2 * tt, 0.02)
-      const p3 = gauss(ff, 0.85, 0.03) * Math.sin(8 * Math.PI * tt) ** 2
-      const noise = (Math.random() * 0.05)
-      const power = 0.001 + 0.8 * (p1 + 0.8 * p2 + 0.6 * p3) + noise
-      const db = 10 * Math.log10(power)
-      arr[t * nFreqs + f] = db
-    }
-  }
-  // Reassign to trigger spectrogram update (change reference)
-  data.value = new Float32Array(arr)
+  maxTextureSize.value = getMaxTextureSize()
+  fetchScan()
 })
+
+function getMaxTextureSize() {
+  const canvas = document.createElement('canvas')
+  const gl = canvas.getContext('webgl2') || canvas.getContext('webgl')
+  if (!gl) return null
+  const max = gl.getParameter(gl.MAX_TEXTURE_SIZE)
+  return Number.isFinite(max) ? max : null
+}
+
+async function fetchScan() {
+  try {
+    const res = await fetch('http://localhost:3000/scans')
+    if (!res.ok) throw new Error(`Scan request failed: ${res.status}`)
+    const payload = await res.json()
+    const scan = payload?.scans ?? payload
+    // eslint-disable-next-line no-console
+    console.log('Fetched scan payload:', scan)
+    const frequency = Array.isArray(scan?.frequency) ? scan.frequency : []
+    const powerRaw = Array.isArray(scan?.power) ? scan.power : []
+    const rows = Array.isArray(powerRaw[0]) ? powerRaw : [powerRaw]
+    if (!frequency.length || !rows.length) return
+
+    const times = rows.length
+    const freqs = frequency.length
+    const flat = new Float32Array(times * freqs)
+    for (let t = 0; t < times; t++) {
+      const row = Array.isArray(rows[t]) ? rows[t] : []
+      for (let f = 0; f < freqs; f++) {
+        const v = row[f]
+        const num = typeof v === 'number' ? v : Number(v)
+        flat[t * freqs + f] = Number.isFinite(num) ? num : minDb.value
+      }
+    }
+
+    const parsedTimestamp = Date.parse(scan?.timestamp)
+    const timeStep = Number.isFinite(scan?.timeStepSec) ? scan.timeStepSec : 1
+    data.value = flat
+    nTimes.value = times
+    nFreqs.value = freqs
+    fStartHz.value = frequency[0]
+    fStopHz.value = frequency[freqs - 1]
+    tStartSec.value = 0
+    tStopSec.value = Math.max(1, times - 1)
+    tStartTimestampMs.value = Number.isFinite(parsedTimestamp) ? parsedTimestamp : null
+    tStepSec.value = Number.isFinite(timeStep) ? timeStep : 1
+    autoScale()
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('Failed to load scan:', err)
+  }
+}
+
+function autoScale() {
+  const arr = data.value
+  if (!arr || !arr.length) return
+  let min = Infinity
+  let max = -Infinity
+  for (let i = 0; i < arr.length; i++) {
+    const v = arr[i]
+    if (!Number.isFinite(v)) continue
+    if (v < min) min = v
+    if (v > max) max = v
+  }
+  if (!Number.isFinite(min) || !Number.isFinite(max) || min === max) return
+  minDb.value = Math.floor(min)
+  maxDb.value = Math.ceil(max)
+}
+
+function formatTimestampLabel(ms) {
+  if (!Number.isFinite(ms)) return '—'
+  const dt = new Date(ms)
+  if (Number.isNaN(dt.getTime())) return '—'
+  const yyyy = dt.getUTCFullYear()
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0')
+  const dd = String(dt.getUTCDate()).padStart(2, '0')
+  const hh = String(dt.getUTCHours()).padStart(2, '0')
+  const mi = String(dt.getUTCMinutes()).padStart(2, '0')
+  const ss = String(dt.getUTCSeconds()).padStart(2, '0')
+  return `${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss}`
+}
 
 function onAdd(a) {
   // a: {u0,u1,v0,v1} in normalized texture space from the overlay selection.
@@ -87,12 +145,18 @@ function onAdd(a) {
 
 function onClick(a) {
   // Example: convert from UV box to Hz/sec for logging.
-  const f0 = 0, f1 = fs/2, t0 = 0, t1 = duration
+  const f0 = fStartHz.value, f1 = fStopHz.value, t0 = tStartSec.value, t1 = tStopSec.value
   const info = {
     id: a.id,
     fHz: [Math.round(f0 + a.u0 * (f1 - f0)), Math.round(f0 + a.u1 * (f1 - f0))],
-    tSec: [ (t0 + a.v0 * (t1 - t0)).toFixed(2), (t0 + a.v1 * (t1 - t0)).toFixed(2) ],
+    tSec: [(t0 + a.v0 * (t1 - t0)).toFixed(2), (t0 + a.v1 * (t1 - t0)).toFixed(2)],
     label: a.label || ''
+  }
+  if (Number.isFinite(tStartTimestampMs.value)) {
+    const rows = Math.max(1, nTimes.value - 1)
+    const tMs0 = tStartTimestampMs.value + a.v0 * rows * tStepSec.value * 1000
+    const tMs1 = tStartTimestampMs.value + a.v1 * rows * tStepSec.value * 1000
+    info.tTimestamp = [formatTimestampLabel(tMs0), formatTimestampLabel(tMs1)]
   }
   // eslint-disable-next-line no-console
   console.log('Annotation clicked:', info)
