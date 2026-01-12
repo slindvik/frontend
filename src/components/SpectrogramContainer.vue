@@ -38,11 +38,13 @@ const props = defineProps({
   tStepSec: { type: Number, default: 1 },
   dataVersion: { type: Number, default: 0 },
   annotations: { type: Array, default: () => [] },
+  markers: { type: Array, default: () => [] },
+  enableMarkers: { type: Boolean, default: false },
   enableAdd: { type: Boolean, default: false },
   initialHeight: { type: Number, default: 450 }
 })
 
-const emit = defineEmits(['add-annotation','hover-annotation','click-annotation'])
+const emit = defineEmits(['add-annotation','hover-annotation','click-annotation','click-spectrogram'])
 
 const container = ref(null)
 const cw = ref(0)
@@ -75,10 +77,13 @@ const passThroughProps = computed(() => ({
   tStepSec: props.tStepSec,
   dataVersion: props.dataVersion,
   annotations: props.annotations,
+  markers: props.markers,
+  enableMarkers: props.enableMarkers,
   enableAdd: props.enableAdd,
   onAddAnnotation: (a) => emit('add-annotation', a),
   onHoverAnnotation: (a) => emit('hover-annotation', a),
   onClickAnnotation: (a) => emit('click-annotation', a),
+  onClickSpectrogram: (p) => emit('click-spectrogram', p),
 }))
 
 // Measure container and clamp to positive integers for WebGL sizing.

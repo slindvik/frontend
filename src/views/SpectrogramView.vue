@@ -12,6 +12,16 @@
       <v-btn size="small" class="ms-2" variant="tonal" @click="autoScale">
         Auto scale
       </v-btn>
+      <v-btn size="small" class="ms-2" variant="tonal" :color="enableMarkers ? 'primary' : undefined"
+        @click="enableMarkers = !enableMarkers">
+        Markers
+      </v-btn>
+      <v-btn size="small" class="ms-2" variant="text" :disabled="!markers.length" @click="markers = []">
+        Clear markers
+      </v-btn>
+      <v-chip v-if="markerDeltaText" size="small" class="ms-2" variant="tonal">
+        Δ {{ markerDeltaText }}
+      </v-chip>
       <v-chip size="small" class="ms-2" variant="tonal">
         Max texture {{ maxTextureSize ?? '—' }}
       </v-chip>
@@ -22,13 +32,14 @@
       <SpectrogramContainer :data="data" :nTimes="nTimes" :nFreqs="nFreqs" :minDb="minDb" :maxDb="maxDb"
         :colormap="cmap" :fStartHz="fStartHz" :fStopHz="fStopHz" :tStartSec="tStartSec" :tStopSec="tStopSec"
         :tStartTimestampMs="tStartTimestampMs" :tStepSec="tStepSec" :annotations="annotations"
-        :enableAdd="enableAdd" :initialHeight="height" @add-annotation="onAdd" @click-annotation="onClick" />
+        :markers="markers" :enableMarkers="enableMarkers" :enableAdd="enableAdd" :initialHeight="height"
+        @add-annotation="onAdd" @click-annotation="onClick" @click-spectrogram="onSpectrogramClick" />
     </v-card-text>
   </v-card>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import SpectrogramContainer from '../components/SpectrogramContainer.vue'
 
 const nFreqs = ref(1)
@@ -50,7 +61,18 @@ const tStepSec = ref(1)
 const data = ref(new Float32Array(1))
 const annotations = ref([])
 const enableAdd = ref(false)
+const enableMarkers = ref(false)
+const markers = ref([])
 const newLabel = ref('Region')
+
+const markerDeltaText = computed(() => {
+  if (markers.value.length < 2) return ''
+  const a = markers.value[markers.value.length - 2]
+  const b = markers.value[markers.value.length - 1]
+  const delta = Math.abs(b.fHz - a.fHz)
+  if (!Number.isFinite(delta)) return ''
+  return delta >= 1000 ? `${(delta / 1000).toFixed(2)} kHz` : `${Math.round(delta)} Hz`
+})
 
 onMounted(() => {
   maxTextureSize.value = getMaxTextureSize()
@@ -160,5 +182,17 @@ function onClick(a) {
   }
   // eslint-disable-next-line no-console
   console.log('Annotation clicked:', info)
+}
+
+function onSpectrogramClick(p) {
+  if (!enableMarkers.value) return
+  const span = fStopHz.value - fStartHz.value
+  if (!Number.isFinite(span) || span === 0) return
+  const u = Math.max(0, Math.min(1, p.u))
+  const fHz = fStartHz.value + u * span
+  const id = Math.random().toString(36).slice(2)
+  const next = markers.value.slice(-1)
+  next.push({ id, fHz })
+  markers.value = next
 }
 </script>

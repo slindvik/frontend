@@ -34,6 +34,8 @@ const props = defineProps({
   tStepSec: { type: Number, default: 1 },
   dataVersion: { type: Number, default: 0 },
   annotations: { type: Array, default: () => [] }, // { id?, u0,u1,v0,v1,label? }
+  markers: { type: Array, default: () => [] }, // { id?, fHz }
+  enableMarkers: { type: Boolean, default: false },
   enableAdd: { type: Boolean, default: false },
   readoutPanel: { type: Boolean, default: true },
 })
@@ -60,11 +62,11 @@ let selStart = { x: 0, y: 0 }
 let selEnd = { x: 0, y: 0 }
 let detachInteractions = null
 
-const emit = defineEmits(['add-annotation','hover-annotation','click-annotation'])
+const emit = defineEmits(['add-annotation','hover-annotation','click-annotation','click-spectrogram'])
 
 const overlayStyle = computed(() => ({
   position: 'absolute', inset: 0, cursor: props.enableAdd ? 'crosshair' : 'default',
-  // If not adding, let interactions fall through to glCanvas for pan/zoom
+  // If not adding/zooming, let interactions fall through to glCanvas for pan/zoom
   'pointer-events': props.enableAdd ? 'auto' : 'none'
 }))
 
@@ -370,6 +372,26 @@ function drawOverlay() {
     ctx.strokeStyle = 'rgba(33, 150, 243, 0.9)'
     ctx.strokeRect(rx, ry, rw, rh)
   }
+
+  // Draw marker lines
+  const markers = props.markers || []
+  const fSpan = props.fStopHz - props.fStartHz
+  if (markers.length && Number.isFinite(fSpan) && fSpan !== 0) {
+    ctx.save()
+    ctx.lineWidth = 1.5
+    ctx.strokeStyle = 'rgba(255, 82, 82, 0.9)'
+    ctx.setLineDash([6, 4])
+    for (const m of markers) {
+      const u = (m.fHz - props.fStartHz) / fSpan
+      const x = Math.round((u - view.u0) / (view.u1 - view.u0) * (w - 1)) + 0.5
+      if (x < 0 || x > w) continue
+      ctx.beginPath()
+      ctx.moveTo(x, 0)
+      ctx.lineTo(x, h)
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
 }
 
 // Mouse interactions for pan/zoom, add-rectangle selection, and hover tooltip.
@@ -404,7 +426,13 @@ function attachInteractions() {
       const x = e.clientX - rect.left
       const y = e.clientY - rect.top
       const ann = hitTest(x, y)
-      if (ann) emit('click-annotation', ann)
+      if (ann) {
+        emit('click-annotation', ann)
+      } else if (props.enableMarkers) {
+        const u = view.u0 + (x / Math.max(1, (props.width - 1))) * (view.u1 - view.u0)
+        const v = view.v0 + (y / Math.max(1, (props.height - 1))) * (view.v1 - view.v0)
+        emit('click-spectrogram', { u, v })
+      }
     }
     downPos = null
   }
@@ -623,6 +651,12 @@ watch(
 // Redraw overlay when annotations update.
 watch(
   () => props.annotations,
+  () => { drawOverlay() },
+  { deep: true, flush: 'post' }
+)
+
+watch(
+  () => props.markers,
   () => { drawOverlay() },
   { deep: true, flush: 'post' }
 )
