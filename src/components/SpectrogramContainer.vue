@@ -33,7 +33,7 @@ const props = defineProps({
   markers: { type: Array, default: () => [] },
   enableMarkers: { type: Boolean, default: false },
   enableAdd: { type: Boolean, default: false },
-  initialHeight: { type: Number, default: 450 }
+  initialHeight: { type: [Number, String], default: 450 }
 })
 
 const emit = defineEmits(['add-annotation','hover-annotation','click-annotation','click-spectrogram'])
@@ -50,7 +50,9 @@ let ro
 const containerStyle = computed(() => ({
   position: 'relative',
   width: '100%',
-  height: isFs.value ? '100vh' : props.initialHeight + 'px',
+  height: isFs.value
+    ? '100vh'
+    : (typeof props.initialHeight === 'number' ? props.initialHeight + 'px' : props.initialHeight),
 }))
 
 // Proxy props/events to the WebGL renderer while keeping this container focused on layout.

@@ -52,7 +52,7 @@ import SpectrogramContainer from '../components/SpectrogramContainer.vue'
 
 const nFreqs = ref(1)
 const nTimes = ref(1)
-const height = 450
+const height = 'calc(100vh - 260px)'
 const minDb = ref(-100)
 const maxDb = ref(0)
 const cmaps = ['viridis', 'magma', 'plasma', 'inferno']

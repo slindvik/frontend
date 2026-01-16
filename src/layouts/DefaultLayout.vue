@@ -9,7 +9,7 @@
 
 
     <v-main>
-      <v-container class="py-6">
+      <v-container class="py-6" fluid>
         <slot />
       </v-container>
     </v-main>
