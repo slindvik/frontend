@@ -25,11 +25,19 @@
       <v-chip size="small" class="ms-2" variant="tonal">
         Max texture {{ maxTextureSize ?? '—' }}
       </v-chip>
+      <v-btn
+        size="small"
+        class="ms-auto"
+        variant="tonal"
+        :icon="isFullscreen ? 'mdi-fullscreen-exit' : 'mdi-fullscreen'"
+        :title="isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'"
+        @click="spectrogramRef?.toggleFs?.()"
+      />
     </v-card-title>
     <v-divider />
     <v-card-text>
       <!-- Interactive spectrogram demo -->
-      <SpectrogramContainer :data="data" :nTimes="nTimes" :nFreqs="nFreqs" :minDb="minDb" :maxDb="maxDb"
+      <SpectrogramContainer ref="spectrogramRef" :data="data" :nTimes="nTimes" :nFreqs="nFreqs" :minDb="minDb" :maxDb="maxDb"
         :colormap="cmap" :fStartHz="fStartHz" :fStopHz="fStopHz" :tStartSec="tStartSec" :tStopSec="tStopSec"
         :tStartTimestampMs="tStartTimestampMs" :tStepSec="tStepSec" :annotations="annotations"
         :markers="markers" :enableMarkers="enableMarkers" :enableAdd="enableAdd" :initialHeight="height"
@@ -64,6 +72,8 @@ const enableAdd = ref(false)
 const enableMarkers = ref(false)
 const markers = ref([])
 const newLabel = ref('Region')
+const spectrogramRef = ref(null)
+const isFullscreen = computed(() => Boolean(spectrogramRef.value?.isFs?.value))
 
 const markerDeltaText = computed(() => {
   if (markers.value.length < 2) return ''

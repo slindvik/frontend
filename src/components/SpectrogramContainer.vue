@@ -7,15 +7,6 @@
       :width="cw"
       :height="ch"
     />
-    <v-btn
-      size="small"
-      class="sgc-fs-btn"
-      variant="flat"
-      color="primary"
-      :icon="isFs ? 'mdi-fullscreen-exit' : 'mdi-fullscreen'"
-      @click="toggleFs"
-      :title="isFs ? 'Exit fullscreen' : 'Enter fullscreen'"
-    />
   </div>
 </template>
 
@@ -122,6 +113,8 @@ function toggleFs() {
   if (isFs.value) exitFs(); else enterFs()
 }
 
+defineExpose({ toggleFs, isFs })
+
 onMounted(() => {
   updateSize()
   // Track container size changes from layout and window resize.
@@ -140,15 +133,8 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .sgc-container { background: #111; }
-.sgc-fs-btn {
-  position: absolute;
-  right: 8px;
-  top: 8px;
-  z-index: 3;
-}
 :fullscreen.sgc-container {
   width: 100vw;
   height: 100vh;
 }
-:fullscreen .sgc-fs-btn { right: 12px; top: 12px; }
 </style>

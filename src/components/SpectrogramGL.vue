@@ -595,7 +595,7 @@ function updateProbeTooltip(px, py, show) {
   const f0 = props.fStartHz, f1 = props.fStopHz
   const t0 = props.tStartSec, t1 = props.tStopSec
   const fHz = f0 + u * (f1 - f0)
-  const fStr = fHz >= 1000 ? (fHz / 1000).toFixed(2) + ' kHz' : Math.round(fHz) + ' Hz'
+  const fStr = fHz >= 1e6 ? (fHz / 1e6).toFixed(2) + ' MHz' : Math.round(fHz) + ' Hz'
   let tStr = ''
   if (hasTimestampAxis()) {
     const row = v * (props.nTimes - 1)
