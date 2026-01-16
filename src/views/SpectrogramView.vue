@@ -39,7 +39,7 @@
       <!-- Interactive spectrogram demo -->
       <SpectrogramContainer ref="spectrogramRef" :data="data" :nTimes="nTimes" :nFreqs="nFreqs" :minDb="minDb" :maxDb="maxDb"
         :colormap="cmap" :fStartHz="fStartHz" :fStopHz="fStopHz" :tStartSec="tStartSec" :tStopSec="tStopSec"
-        :tStartTimestampMs="tStartTimestampMs" :tStepSec="tStepSec" :annotations="annotations"
+        :tStartTimestampMs="tStartTimestampMs" :tStepSec="tStepSec" :tTimestampsMs="tTimestampsMs" :annotations="annotations"
         :markers="markers" :enableMarkers="enableMarkers" :enableAdd="enableAdd" :initialHeight="height"
         @add-annotation="onAdd" @click-annotation="onClick" @click-spectrogram="onSpectrogramClick" />
     </v-card-text>
@@ -65,6 +65,7 @@ const tStartSec = ref(0)
 const tStopSec = ref(1)
 const tStartTimestampMs = ref(null)
 const tStepSec = ref(1)
+const tTimestampsMs = ref([])
 
 const data = ref(new Float32Array(1))
 const annotations = ref([])
@@ -122,7 +123,15 @@ async function fetchScan() {
       }
     }
 
-    const parsedTimestamp = Date.parse(scan?.timestamp)
+    const timestampRaw = scan?.timestamp
+    const timestamps = Array.isArray(timestampRaw) ? timestampRaw : []
+    const parseTimestampMs = (value) => {
+      if (typeof value === 'number') return Number.isFinite(value) ? value : null
+      const ms = Date.parse(value)
+      return Number.isFinite(ms) ? ms : null
+    }
+    const parsedTimestamps = timestamps.map(parseTimestampMs)
+    const parsedTimestamp = Array.isArray(timestampRaw) ? null : parseTimestampMs(timestampRaw)
     const timeStep = Number.isFinite(scan?.timeStepSec) ? scan.timeStepSec : 1
     data.value = flat
     nTimes.value = times
@@ -131,7 +140,9 @@ async function fetchScan() {
     fStopHz.value = frequency[freqs - 1]
     tStartSec.value = 0
     tStopSec.value = Math.max(1, times - 1)
-    tStartTimestampMs.value = Number.isFinite(parsedTimestamp) ? parsedTimestamp : null
+    tTimestampsMs.value = parsedTimestamps
+    const firstTimestamp = parsedTimestamps.find((ms) => Number.isFinite(ms))
+    tStartTimestampMs.value = Number.isFinite(firstTimestamp) ? firstTimestamp : (Number.isFinite(parsedTimestamp) ? parsedTimestamp : null)
     tStepSec.value = Number.isFinite(timeStep) ? timeStep : 1
     autoScale()
   } catch (err) {
@@ -169,6 +180,21 @@ function formatTimestampLabel(ms) {
   return `${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss}`
 }
 
+function getTimestampMsForV(v) {
+  const ts = tTimestampsMs.value
+  if (ts.length) {
+    const maxIdx = ts.length - 1
+    const idx = Math.max(0, Math.min(maxIdx, Math.round(v * maxIdx)))
+    const tMs = ts[idx]
+    return Number.isFinite(tMs) ? tMs : null
+  }
+  if (Number.isFinite(tStartTimestampMs.value)) {
+    const rows = Math.max(1, nTimes.value - 1)
+    return tStartTimestampMs.value + v * rows * tStepSec.value * 1000
+  }
+  return null
+}
+
 function onAdd(a) {
   // a: {u0,u1,v0,v1} in normalized texture space from the overlay selection.
   const id = Math.random().toString(36).slice(2)
@@ -184,10 +210,9 @@ function onClick(a) {
     tSec: [(t0 + a.v0 * (t1 - t0)).toFixed(2), (t0 + a.v1 * (t1 - t0)).toFixed(2)],
     label: a.label || ''
   }
-  if (Number.isFinite(tStartTimestampMs.value)) {
-    const rows = Math.max(1, nTimes.value - 1)
-    const tMs0 = tStartTimestampMs.value + a.v0 * rows * tStepSec.value * 1000
-    const tMs1 = tStartTimestampMs.value + a.v1 * rows * tStepSec.value * 1000
+  if (tTimestampsMs.value.length || Number.isFinite(tStartTimestampMs.value)) {
+    const tMs0 = getTimestampMsForV(a.v0)
+    const tMs1 = getTimestampMsForV(a.v1)
     info.tTimestamp = [formatTimestampLabel(tMs0), formatTimestampLabel(tMs1)]
   }
   // eslint-disable-next-line no-console

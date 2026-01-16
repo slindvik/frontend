@@ -32,6 +32,7 @@ const props = defineProps({
   tStopSec: { type: Number, default: 1 },
   tStartTimestampMs: { type: Number, default: null },
   tStepSec: { type: Number, default: 1 },
+  tTimestampsMs: { type: Array, default: () => [] },
   dataVersion: { type: Number, default: 0 },
   annotations: { type: Array, default: () => [] }, // { id?, u0,u1,v0,v1,label? }
   markers: { type: Array, default: () => [] }, // { id?, fHz }
@@ -92,7 +93,21 @@ function formatTimestampLabel(ms) {
 }
 
 function hasTimestampAxis() {
-  return Number.isFinite(props.tStartTimestampMs)
+  return (Array.isArray(props.tTimestampsMs) && props.tTimestampsMs.length) || Number.isFinite(props.tStartTimestampMs)
+}
+
+function getTimestampMsForRow(row) {
+  const ts = Array.isArray(props.tTimestampsMs) ? props.tTimestampsMs : []
+  if (ts.length) {
+    const maxIdx = ts.length - 1
+    const idx = Math.max(0, Math.min(maxIdx, Math.round(row)))
+    const tMs = ts[idx]
+    return Number.isFinite(tMs) ? tMs : null
+  }
+  if (Number.isFinite(props.tStartTimestampMs)) {
+    return props.tStartTimestampMs + row * props.tStepSec * 1000
+  }
+  return null
 }
 
 // Compile a single shader and throw on errors with the info log.
@@ -310,8 +325,8 @@ function drawAxes() {
     let label = ''
     if (hasTimestampAxis()) {
       const row = (props.nTimes - 1) * vy
-      const tMs = props.tStartTimestampMs + row * props.tStepSec * 1000
-      label = formatTimestampLabel(tMs)
+      const tMs = getTimestampMsForRow(row)
+      label = Number.isFinite(tMs) ? formatTimestampLabel(tMs) : '—'
     } else {
       const t = props.tStartSec + (props.tStopSec - props.tStartSec) * vy
       label = t.toFixed(2) + ' s'
@@ -598,9 +613,8 @@ function updateProbeTooltip(px, py, show) {
   const fStr = fHz >= 1e6 ? (fHz / 1e6).toFixed(2) + ' MHz' : Math.round(fHz) + ' Hz'
   let tStr = ''
   if (hasTimestampAxis()) {
-    const row = v * (props.nTimes - 1)
-    const tMs = props.tStartTimestampMs + row * props.tStepSec * 1000
-    tStr = formatTimestampLabel(tMs)
+    const tMs = getTimestampMsForRow(row)
+    tStr = Number.isFinite(tMs) ? formatTimestampLabel(tMs) : '—'
   } else {
     const tSec = t0 + v * (t1 - t0)
     tStr = tSec.toFixed(2) + ' s'
@@ -642,7 +656,7 @@ watch(() => [props.data, props.dataVersion, props.nTimes, props.nFreqs, props.mi
 
 // Redraw overlays if dimensions or axis scales change.
 watch(
-  () => [props.width, props.height, props.fStartHz, props.fStopHz, props.tStartSec, props.tStopSec, props.tStartTimestampMs, props.tStepSec],
+  () => [props.width, props.height, props.fStartHz, props.fStopHz, props.tStartSec, props.tStopSec, props.tStartTimestampMs, props.tStepSec, props.tTimestampsMs],
   () => { draw(); drawAxes(); drawOverlay() },
   // Run after DOM updates so canvas resize doesn't wipe freshly drawn axes.
   { flush: 'post' }
