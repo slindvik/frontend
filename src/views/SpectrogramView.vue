@@ -59,7 +59,6 @@ const cmaps = ['viridis', 'magma', 'plasma', 'inferno']
 const cmap = ref('viridis')
 const maxTextureSize = ref(null)
 const feedOptions = ref([])
-const feedsByName = ref({})
 const selectedFeed = ref(null)
 const FEEDS_ENDPOINT = ''
 
@@ -101,6 +100,39 @@ function getMaxTextureSize() {
   if (!gl) return null
   const max = gl.getParameter(gl.MAX_TEXTURE_SIZE)
   return Number.isFinite(max) ? max : null
+}
+
+async function fetchFeeds() {
+  if (!FEEDS_ENDPOINT) {
+    feedOptions.value = [1,2,3]
+    selectedFeed.value = null
+    return
+  }
+  try {
+    const res = await fetch(FEEDS_ENDPOINT)
+    if (!res.ok) throw new Error(`Feed request failed: ${res.status}`)
+    const payload = await res.json()
+    const feeds = Array.isArray(payload?.feeds) ? payload.feeds : (Array.isArray(payload) ? payload : [])
+    const options = []
+    const byName = {}
+    for (const feed of feeds) {
+      const name = typeof feed === 'string' ? feed : (feed?.name ?? feed?.id ?? null)
+      if (!name) continue
+      options.push({ title: name, value: name })
+      byName[name] = feed
+    }
+    feedOptions.value = options
+    if (!options.length) {
+      selectedFeed.value = null
+      return
+    }
+    if (!selectedFeed.value || !byName[selectedFeed.value]) {
+      selectedFeed.value = options[0].value
+    }
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('Failed to load feeds:', err)
+  }
 }
 
 async function fetchScan() {
