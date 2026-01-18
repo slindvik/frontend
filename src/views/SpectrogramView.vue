@@ -1,7 +1,7 @@
 <template>
   <v-card>
     <v-card-title class="text-h6 d-flex align-center">
-      <v-select v-model="cmap" :items="cmaps" label="Feed" density="compact" hide-details />
+      <v-select v-model="selectedFeed" :items="feedOptions" label="Feed" density="compact" hide-details />
       <v-spacer></v-spacer>
       <v-select v-model="cmap" :items="cmaps" label="Colormap" style="max-width: 180px" density="compact"
         hide-details />
@@ -47,7 +47,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, computed, watch } from 'vue'
 import SpectrogramContainer from '../components/SpectrogramContainer.vue'
 
 const nFreqs = ref(1)
@@ -58,6 +58,10 @@ const maxDb = ref(0)
 const cmaps = ['viridis', 'magma', 'plasma', 'inferno']
 const cmap = ref('viridis')
 const maxTextureSize = ref(null)
+const feedOptions = ref([])
+const feedsByName = ref({})
+const selectedFeed = ref(null)
+const FEEDS_ENDPOINT = ''
 
 const fStartHz = ref(0)
 const fStopHz = ref(1)
@@ -87,6 +91,7 @@ const markerDeltaText = computed(() => {
 
 onMounted(() => {
   maxTextureSize.value = getMaxTextureSize()
+  fetchFeeds()
   fetchScan()
 })
 
