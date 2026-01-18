@@ -62,7 +62,7 @@ import ScanLineGraph from '../components/ScanLineGraph.vue'
 
 const nFreqs = ref(1)
 const nTimes = ref(1)
-const height = 'calc(100vh - 260px)'
+const height = 'calc(100vh - 350px)'
 const previewHeight = 160
 const minDb = ref(-100)
 const maxDb = ref(0)
