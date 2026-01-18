@@ -148,11 +148,12 @@ async function fetchScan() {
     const rows = Array.isArray(powerRaw[0]) ? powerRaw : [powerRaw]
     if (!frequency.length || !rows.length) return
 
-    const times = rows.length
+    const orderedRows = rows.slice().reverse()
+    const times = orderedRows.length
     const freqs = frequency.length
     const flat = new Float32Array(times * freqs)
     for (let t = 0; t < times; t++) {
-      const row = Array.isArray(rows[t]) ? rows[t] : []
+      const row = Array.isArray(orderedRows[t]) ? orderedRows[t] : []
       for (let f = 0; f < freqs; f++) {
         const v = row[f]
         const num = typeof v === 'number' ? v : Number(v)
@@ -168,19 +169,29 @@ async function fetchScan() {
       return Number.isFinite(ms) ? ms : null
     }
     const parsedTimestamps = timestamps.map(parseTimestampMs)
+    const orderedTimestamps = parsedTimestamps.slice().reverse()
     const parsedTimestamp = Array.isArray(timestampRaw) ? null : parseTimestampMs(timestampRaw)
     const timeStep = Number.isFinite(scan?.timeStepSec) ? scan.timeStepSec : 1
+    const timeSpan = Math.max(0, times - 1)
+    const spanSec = Math.max(1, timeSpan)
     data.value = flat
     nTimes.value = times
     nFreqs.value = freqs
     fStartHz.value = frequency[0]
     fStopHz.value = frequency[freqs - 1]
-    tStartSec.value = 0
-    tStopSec.value = Math.max(1, times - 1)
-    tTimestampsMs.value = parsedTimestamps
-    const firstTimestamp = parsedTimestamps.find((ms) => Number.isFinite(ms))
-    tStartTimestampMs.value = Number.isFinite(firstTimestamp) ? firstTimestamp : (Number.isFinite(parsedTimestamp) ? parsedTimestamp : null)
-    tStepSec.value = Number.isFinite(timeStep) ? timeStep : 1
+    tStartSec.value = spanSec
+    tStopSec.value = 0
+    tTimestampsMs.value = orderedTimestamps
+    const firstTimestamp = orderedTimestamps.find((ms) => Number.isFinite(ms))
+    const step = Number.isFinite(timeStep) ? timeStep : 1
+    let startTimestamp = null
+    if (Number.isFinite(firstTimestamp)) {
+      startTimestamp = firstTimestamp
+    } else if (Number.isFinite(parsedTimestamp)) {
+      startTimestamp = parsedTimestamp + timeSpan * step * 1000
+    }
+    tStartTimestampMs.value = startTimestamp
+    tStepSec.value = -Math.abs(step)
     autoScale()
   } catch (err) {
     // eslint-disable-next-line no-console
