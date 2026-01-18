@@ -36,6 +36,15 @@
     </v-card-title>
     <v-divider />
     <v-card-text>
+      <ScanLineGraph
+        class="mb-4"
+        :data="previewData"
+        :minDb="minDb"
+        :maxDb="maxDb"
+        :fStartHz="fStartHz"
+        :fStopHz="fStopHz"
+        :height="previewHeight"
+      />
       <!-- Interactive spectrogram demo -->
       <SpectrogramContainer ref="spectrogramRef" :data="data" :nTimes="nTimes" :nFreqs="nFreqs" :minDb="minDb" :maxDb="maxDb"
         :colormap="cmap" :fStartHz="fStartHz" :fStopHz="fStopHz" :tStartSec="tStartSec" :tStopSec="tStopSec"
@@ -47,12 +56,14 @@
 </template>
 
 <script setup>
-import { ref, onMounted, computed, watch } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import SpectrogramContainer from '../components/SpectrogramContainer.vue'
+import ScanLineGraph from '../components/ScanLineGraph.vue'
 
 const nFreqs = ref(1)
 const nTimes = ref(1)
 const height = 'calc(100vh - 260px)'
+const previewHeight = 160
 const minDb = ref(-100)
 const maxDb = ref(0)
 const cmaps = ['viridis', 'magma', 'plasma', 'inferno']
@@ -78,6 +89,41 @@ const markers = ref([])
 const newLabel = ref('Region')
 const spectrogramRef = ref(null)
 const isFullscreen = computed(() => Boolean(spectrogramRef.value?.isFs?.value))
+
+const previewRowIndex = computed(() => {
+  return 0
+})
+
+const previewData = computed(() => {
+  const freqs = nFreqs.value
+  const times = nTimes.value
+  const arr = data.value
+  if (!arr || !freqs || !times) return new Float32Array(1)
+  const row = Math.max(0, Math.min(times - 1, previewRowIndex.value))
+  const start = row * freqs
+  if (typeof arr.subarray === 'function') {
+    return arr.subarray(start, start + freqs)
+  }
+  const out = new Float32Array(freqs)
+  for (let i = 0; i < freqs; i++) {
+    const v = arr[start + i]
+    out[i] = Number.isFinite(v) ? v : minDb.value
+  }
+  return out
+})
+
+const previewTimestampMs = computed(() => {
+  const row = Math.max(0, Math.min(nTimes.value - 1, previewRowIndex.value))
+  const ts = tTimestampsMs.value
+  if (Array.isArray(ts) && ts.length) {
+    const tMs = ts[row]
+    return Number.isFinite(tMs) ? tMs : null
+  }
+  if (Number.isFinite(tStartTimestampMs.value)) {
+    return tStartTimestampMs.value + row * tStepSec.value * 1000
+  }
+  return null
+})
 
 const markerDeltaText = computed(() => {
   if (markers.value.length < 2) return ''
@@ -278,4 +324,5 @@ function onSpectrogramClick(p) {
   next.push({ id, fHz })
   markers.value = next
 }
+
 </script>

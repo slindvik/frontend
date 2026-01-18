@@ -596,7 +596,11 @@ function hitTest(px, py) {
 
 // Map cursor to data indices and update the tooltip + readout panel.
 function updateProbeTooltip(px, py, show) {
-  if (!show) { tooltip.value.visible = false; probe.value.has = false; return }
+  if (!show) {
+    tooltip.value.visible = false
+    probe.value.has = false
+    return
+  }
   // Compute UV under cursor, map to data index, and build tooltip text
   const w = props.width, h = props.height
   if (w <= 0 || h <= 0) { tooltip.value.visible = false; return }
