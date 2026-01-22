@@ -52,7 +52,7 @@ Spectrogram props (key):
 - Hook the form submit to your backend in `src/views/FormView.vue`.
 
 ## Notes
-- Roboto font is loaded from Google Fonts in `index.html`. You can self-host fonts if needed.
+- Roboto fonts are self-hosted from `public/fonts/roboto` and loaded via `src/styles/roboto.css`.
 - Material Design Icons are provided via `@mdi/font` and imported in `src/main.js`.
 
 Enjoy building!
