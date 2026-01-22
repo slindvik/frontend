@@ -13,7 +13,7 @@ declare module "#build/root-component.mjs";
 declare module "#build/plugins.server.mjs";
 declare module "#build/test-component-wrapper.mjs";
 declare module "#build/devtools/settings.mjs";
-declare module "#build/runtime.vue-devtools-client.FsguaDcSzZMHP2UB3lTZC0O8wW3LR8A_iRgmWXnZ_h0.js";
+declare module "#build/runtime.vue-devtools-client.IoOFd0ekpSCOn0tssedHt1H4vg0vj5mlyDsVAwoO4QU.js";
 declare module "#build/routes.mjs";
 declare module "#build/pages.mjs";
 declare module "#build/router.options.mjs";

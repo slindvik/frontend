@@ -1,7 +1,7 @@
 {
-  "_hash": "6JtFbaR23gy_7--bmMic_M5qHwqDc76IgK-3pcv8T-s",
+  "_hash": "u77QqZORBtplIQITTy7Z1h15WKzJET8tWOM9EFBCvQ0",
   "project": {
-    "rootDir": "/home/stian/Desktop/Test-Codex/nuxt-vuetify"
+    "rootDir": "/home/stian/code/Foxy/frontend/nuxt-vuetify"
   },
   "versions": {
     "nuxt": "3.17.5"
